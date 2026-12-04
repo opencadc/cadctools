@@ -16,8 +16,9 @@ YouCat (= Your Catalog) is a database service that lets you create and share tab
 The tables are accessible over the Table Access Protocol (TAP) at
 https://ws-uv.canfar.net/youcat.
 
-Everything the notebook does in Python can also be done from a terminal with the
-``cadc-tap`` command. This page is a quick tour of it.
+The notebook `Youcat API cookbook <cadctap/Youcat_API_cookbook.ipynb>` shows accessing the database using the client (and more).
+
+This document lists down its usage using command line. 
 
 Installation
 ~~~~~~~~~~~~
@@ -267,7 +268,7 @@ Going further
 ~~~~~~~~~~~~~
 
 - The Python clients (``cadctap``, ``pyvo``, ``astroquery``) do everything above and also
-  support asynchronous queries. See ``Youcat_cmds.ipynb``.
+  support asynchronous queries. See `Youcat API cookbook <cadctap/Youcat_API_cookbook.ipynb>`.
 - `YouCat API documentation <https://ws-uv.canfar.net/youcat/>`_ for the raw HTTP calls,
   including asynchronous queries and Parquet output.
 - `cadc-tap source <https://github.com/opencadc/cadctools/tree/main/cadctap>`_
