@@ -268,7 +268,7 @@ Going further
 ~~~~~~~~~~~~~
 
 - The Python clients (``cadctap``, ``pyvo``, ``astroquery``) do everything above and also
-  support asynchronous queries. See `Youcat API cookbook <cadctap/Youcat_API_cookbook.ipynb>`__.
+  support asynchronous queries. See `Youcat API cookbook <notebooks/Youcat_API_cookbook.ipynb>`__.
 - `YouCat API documentation <https://ws-uv.canfar.net/youcat/>`_ for the raw HTTP calls,
   including asynchronous queries and Parquet output.
 - `cadc-tap source <https://github.com/opencadc/cadctools/tree/main/cadctap>`_
