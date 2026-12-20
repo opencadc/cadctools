@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<vosi:table xmlns:vosi="http://www.ivoa.net/xml/VOSITables/v1.0"
+            xmlns:vs="http://www.ivoa.net/xml/VODataService/v1.1"
+            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <name>CanDIAPL.Gala_testing</name>
+  <description>Test table for Gala: transient/source detections with position, epoch and origin.</description>
+
+  <column>
+    <name>ra</name>
+    <description>Right ascension (ICRS, degrees)</description>
+    <unit>deg</unit>
+    <ucd>pos.eq.ra;meta.main</ucd>
+    <dataType xsi:type="vs:VOTableType">double</dataType>
+  </column>
+
+  <column>
+    <name>dec</name>
+    <description>Declination (ICRS, degrees)</description>
+    <unit>deg</unit>
+    <ucd>pos.eq.dec;meta.main</ucd>
+    <dataType xsi:type="vs:VOTableType">double</dataType>
+  </column>
+
+  <column>
+    <name>obs_time</name>
+    <description>Observation epoch, ISO-8601 UTC (e.g. 2026-11-24T03:12:45.000)</description>
+    <ucd>time.epoch</ucd>
+    <dataType xsi:type="vs:VOTableType" arraysize="*" xtype="timestamp">char</dataType>
+  </column>
+
+  <column>
+    <name>source_name</name>
+    <description>Source designation</description>
+    <ucd>meta.id;meta.main</ucd>
+    <dataType xsi:type="vs:VOTableType" arraysize="128*">char</dataType>
+  </column>
+
+  <column>
+    <name>telescope</name>
+    <description>Telescope or facility name</description>
+    <ucd>instr.tel</ucd>
+    <dataType xsi:type="vs:VOTableType" arraysize="64*">char</dataType>
+  </column>
+</vosi:table>
