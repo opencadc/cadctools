@@ -97,8 +97,6 @@ SECURITY_METHODS_IDS = {
     'cookie': 'ivo://ivoa.net/sso#cookie',
     'token': 'ivo://ivoa.net/sso#token'}
 
-SUPPORTED_SERVER_VERSIONS = {'cred': '2.0'}
-
 logger = util.get_logger(__name__)
 
 
@@ -321,8 +319,7 @@ def get_cert(subject, days_valid=None, host=None, insecure=False):
     util.check_version(version=version.version)
     client = ws.BaseWsClient(CRED_RESOURCE_ID, subject,
                              agent="cadc-get-cert/" + version.version, retry=True,
-                             host=host, server_versions=SUPPORTED_SERVER_VERSIONS,
-                             insecure=insecure)
+                             host=host, insecure=insecure)
     response = client.get((CRED_PROXY_FEATURE_ID, None), params=params)
     return response.text
 

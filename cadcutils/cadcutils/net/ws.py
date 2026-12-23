@@ -241,12 +241,8 @@ class BaseWsClient(object):
         idempotent, either because the server can deal with duplicate POSTs or
         because there's a higher level mechanism to deal with this. Idempotent
         POSTs can be automatically re-tried making them more fault tolerant.
-        :param server_versions -- Dictionary of server names and corresponding
-        supported versions (e.g. {'storage-inventory/raven': '1.0'}) that the
-        client uses. This versions are checked for compatibility between cliet
-        and server using the `server` HTTP header. If the version is behind
-        the server version, a RuntimeException is raised prompting user to
-        upgrade the software.
+        :param server_versions -- Deprecated and ignored. Kept so older clients
+        can still construct BaseWsClient after cadcutils is updated.
         """
 
         self.logger = logging.getLogger('BaseWsClient')
@@ -264,7 +260,8 @@ class BaseWsClient(object):
         self.session_headers = session_headers
         self.verify = not insecure
         self.idempotent_posts = idempotent_posts
-        self._server_versions = server_versions
+        # Deprecated compatibility argument; server version checks were removed.
+        del server_versions
 
         # agent is / delimited key value pairs, separated by a space,
         # containing the application name and version,
@@ -330,7 +327,6 @@ class BaseWsClient(object):
            :returns response as received from the request library
         """
         session = self._get_session()
-        session.server_versions = self._server_versions
         return session.post(self._get_url(resource), verify=self.verify, **kwargs)
 
     def put(self, resource=None, **kwargs):
@@ -344,7 +340,6 @@ class BaseWsClient(object):
            :returns response as received from the request library
         """
         session = self._get_session()
-        session.server_versions = self._server_versions
         return session.put(self._get_url(resource), verify=self.verify, **kwargs)
 
     def get(self, resource, params=None, **kwargs):
@@ -358,7 +353,6 @@ class BaseWsClient(object):
            :returns response as received from the request library
         """
         session = self._get_session()
-        session.server_versions = self._server_versions
         return session.get(self._get_url(resource), params=params, verify=self.verify, **kwargs)
 
     def delete(self, resource=None, **kwargs):
@@ -371,7 +365,6 @@ class BaseWsClient(object):
            :returns response as received from the request library
         """
         session = self._get_session()
-        session.server_versions = self._server_versions
         return session.delete(self._get_url(resource), verify=self.verify, **kwargs)
 
     def head(self, resource=None, **kwargs):
@@ -384,7 +377,6 @@ class BaseWsClient(object):
            :returns response as received from the request library
         """
         session = self._get_session()
-        session.server_versions = self._server_versions
         return session.head(self._get_url(resource), verify=self.verify, **kwargs)
 
     def is_available(self):
@@ -948,30 +940,6 @@ class BaseDataClient(BaseWsClient):
         raise exceptions.TransferException(error_msg)
 
 
-def _check_server_version(supported_versions, server_header):
-    if not supported_versions or not server_header:
-        return
-    for server in supported_versions.keys():
-        logging.debug("Check server {}".format(server_header))
-        if server in server_header:
-            s_major, s_minor = [int(x) for x in supported_versions[server].split('.')]
-            actual_version = server_header.split(server + '-')
-            if len(actual_version) != 2:
-                raise ValueError('Cannot parse server version: ' + server_header)
-            # just in case more info is added after version
-            actual_version = actual_version[1].split(' ')[0]
-            if actual_version.count('.') < 1:
-                raise ValueError('Expected at least major.minor server version: ' + server_header)
-            a_major, a_minor = [int(x) for x in actual_version.split('.')[:2]]
-            if a_major < s_major or a_minor <= s_minor:
-                return
-            logging.debug(
-                'Version incompatibility for {} - Client({}.{}) vs Server({}.{})'.format(
-                    server, s_major, s_minor, a_major, a_minor))
-            raise RuntimeError(
-                'Client and server software not compatible anymore. Please upgrade application.')
-
-
 class RetrySession(Session):
     """ Session that automatically does a number of retries for failed
         transient errors. The time between retries double every time until a
@@ -1019,15 +987,6 @@ class RetrySession(Session):
         self.start_delay = start_delay
         self.idempotent_posts = idempotent_posts
         super(RetrySession, self).__init__(*args, **kwargs)
-        self._server_versions = None  # server versions that client supports
-
-    @property
-    def server_versions(self):
-        return self._server_versions
-
-    @server_versions.setter
-    def server_versions(self, versions):
-        self._server_versions = versions
 
     @property
     def token(self):
@@ -1147,7 +1106,6 @@ class RetrySession(Session):
         :param retry: request can be re-tried. Let the re-tried errors through
         :return:
         """
-        _check_server_version(self.server_versions, response.headers.get('server', None))
         try:
             response.raise_for_status()
         except requests.HTTPError as e:
