@@ -1291,6 +1291,8 @@ class TestWsCapabilities(unittest.TestCase):
 class TestWsOutsideCalls(unittest.TestCase):
     """ Class to test Ws with calls to outside sites"""
 
+    # Replace this live httpbun.com check with a local or mocked HTTP server.
+    @unittest.skip('httpbun.com is unavailable; replace with a local test server')
     @patch('time.sleep')
     def testCalls(self, time_mock):
         client = ws.BaseWsClient('https://httpbun.com', net.Subject(), 'FOO')
@@ -1315,7 +1317,7 @@ class TestWsOutsideCalls(unittest.TestCase):
 
 
 def test_resolve_name():
-    client = ws.BaseDataClient('https://httpbin.org', net.Subject(), 'FOO')
+    client = ws.BaseDataClient('https://httpbun.org', net.Subject(), 'FOO')
     dest = NamedTemporaryFile()
     dest_dir = os.path.dirname(dest.name)
     file_name = os.path.basename(dest.name)

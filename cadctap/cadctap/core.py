@@ -76,7 +76,7 @@ from cadcutils import net, util, exceptions
 import netrc as netrclib
 import os
 from cadctap import version
-from urllib.parse import urlparse, urlencode
+from urllib.parse import urlparse
 import contextlib
 import cadcutils
 from xml.dom import minidom
@@ -99,9 +99,6 @@ QUERY_CAPABILITY_ID = 'ivo://ivoa.net/std/TAP'
 PERMISSIONS_CAPABILITY_ID = 'ivo://ivoa.net/std/VOSI#table-permissions-1.x'
 CADC_AC_SERVICE = 'ivo://cadc.nrc.ca/gms'
 CADC_LOGIN_CAPABILITY = 'ivo://ivoa.net/std/UMS#login-0.1'
-CADC_SSO_COOKIE_NAME = 'CADC_SSO'
-CADC_REALMS = ['.canfar.net', '.cadc-ccda.hia-iha.nrc-cnrc.gc.ca',
-               '.cadc.dao.nrc.ca']
 
 # allowed file formats for load
 ALLOWED_CONTENT_TYPES = {'tsv': 'text/tab-separated-values',
@@ -233,35 +230,6 @@ class CadcTapClient(object):
         else:
             self.agent = agent
 
-        # for the CADC TAP services, BasicAA is not supported anymore, so
-        # we need to login and get a cookie when the subject uses
-        # user/passwd
-        if resource_id.startswith('ivo://cadc.nrc.ca') and\
-           net.auth.SECURITY_METHODS_IDS['basic'] in \
-           subject.get_security_methods():
-            login = net.BaseWsClient(CADC_AC_SERVICE, net.Subject(),
-                                     self.agent, insecure=insecure,
-                                     retry=True, host=self.host)
-            login_url = login._get_url((CADC_LOGIN_CAPABILITY, None))
-            realm = urlparse(login_url).hostname
-            auth = subject.get_auth(realm)
-            if not auth:
-                raise RuntimeError(
-                    'No user/password for realm {} in .netrc'.format(realm))
-            data = urlencode([('username', auth[0]), ('password', auth[1])])
-            headers = {
-                "Content-type": "application/x-www-form-urlencoded",
-                "Accept": "text/plain"
-            }
-            cookie_response = \
-                login.post((CADC_LOGIN_CAPABILITY, None), data=data,
-                           headers=headers)
-            cookie_response.raise_for_status()
-            for cadc_realm in CADC_REALMS:
-                subject.cookies.append(
-                    net.auth.CookieInfo(cadc_realm, CADC_SSO_COOKIE_NAME,
-                                        '"{}"'.format(cookie_response.text)))
-
         self._tap_client = net.BaseWsClient(resource_id, subject, self.agent,
                                             retry=True, host=self.host,
                                             insecure=insecure)
@@ -359,7 +327,7 @@ class CadcTapClient(object):
                      format('Unique index' if 'unique' in index_type else 'Index',
                             index, table_name))
 
-        data={'table': table_name,
+        data = {'table': table_name,
                 'index': index}
         if index_type:
             data['index_type'] = index_type
@@ -904,8 +872,8 @@ def _get_subject_from_netrc(args):
     try:
         anon_subject = net.Subject()
         if args.service.startswith('ivo://cadc.nrc.ca'):
-            # CADC services do not support BasicAA. Need to login first to
-            # get cookie, so check if login url is in .netrc
+            # CADC services exchange username and password at the login URL,
+            # so check if that host is in .netrc
             login = net.BaseWsClient(CADC_AC_SERVICE, anon_subject,
                                      agent=cadctap_agent)
             service_url = login._get_url((CADC_LOGIN_CAPABILITY, None))
@@ -1218,9 +1186,9 @@ def build_parser(command='cadc-tap query'):
         choices=['long-lat', 'x-y', 'unique'],
         default=None,
         help='qualifier to create a specialised index: a value of long-lat '
-            'requires 2 numeric columns which are used as longitude,latitude '
-            'pairs (spherical coordinates); a value of x-y requires 2 numeric '
-            'columns which are used as x,y pairs (cartesian coordinates); ')
+             'requires 2 numeric columns which are used as longitude,latitude '
+             'pairs (spherical coordinates); a value of x-y requires 2 numeric '
+             'columns which are used as x,y pairs (cartesian coordinates); ')
     index_parser.add_argument(
         'TABLENAME',
         help='name of the table in the tap service to create the index for')

@@ -90,13 +90,6 @@ CRED_PROXY_FEATURE_ID = 'ivo://ivoa.net/std/CDP#proxy-1.0'
 
 __all__ = ['get_cert', 'Subject']
 
-# these are the security methods currently supported
-SECURITY_METHODS_IDS = {
-    'certificate': 'ivo://ivoa.net/sso#tls-with-certificate',
-    'basic': 'ivo://ivoa.net/sso#BasicAA',
-    'cookie': 'ivo://ivoa.net/sso#cookie',
-    'token': 'ivo://ivoa.net/sso#token'}
-
 SUPPORTED_SERVER_VERSIONS = {'cred': '2.0'}
 
 logger = util.get_logger(__name__)
@@ -106,10 +99,11 @@ class CookieInfo(object):
     """
     Class to store information regarding an HTTP Cookie
     """
-    def __init__(self, domain, name, value):
+    def __init__(self, domain, name, value, path='/'):
         self.domain = domain
         self.name = name
         self.value = value
+        self.path = path or '/'
 
 
 class Subject(object):
@@ -147,6 +141,8 @@ class Subject(object):
         self.netrc = netrc
         self._cookies = []
         self._token = token
+        self._login_token = None
+        self._login_token_expiry = None
         self.validate_certificate = validate_certificate
 
     @property
@@ -269,27 +265,6 @@ class Subject(object):
             sys.stdout.write("\n")
             sys.stdout.flush()
             return self._hosts_auth[realm]
-
-    def get_security_methods(self):
-        """
-        returns the security method IDs that this subject is authentication
-        for. The order of the returned methods is one that it is preferred:
-        certificate, basic and anon.
-
-        Note: a realm would be required here as some methods (cookie, basic)
-        are bound to a realm
-        :return: list of security method IDs
-        """
-        sms = []
-        if self.certificate is not None:
-            sms.append(SECURITY_METHODS_IDS['certificate'])
-        if self.cookies:
-            sms.append(SECURITY_METHODS_IDS['cookie'])
-        if (self.netrc is not False) or (self.username is not None):
-            sms.append(SECURITY_METHODS_IDS['basic'])
-        if self.token:
-            sms.append(SECURITY_METHODS_IDS['token'])
-        return sms
 
     def __repr__(self):
         return (f"<Subject(username={self.username}, "

@@ -73,7 +73,7 @@ import time
 from clint.textui import progress
 import datetime
 import traceback
-from urllib.parse import urlparse, urlencode
+from urllib.parse import urlparse
 import argparse
 
 from cadcutils import net, util, exceptions
@@ -81,11 +81,6 @@ from cadcutils.util import date2ivoa
 
 from cadcdata import version
 
-CADC_AC_SERVICE = 'ivo://cadc.nrc.ca/gms'
-CADC_LOGIN_CAPABILITY = 'ivo://ivoa.net/std/UMS#login-0.1'
-CADC_SSO_COOKIE_NAME = 'CADC_SSO'
-CADC_REALMS = ['.canfar.net', '.cadc-ccda.hia-iha.nrc-cnrc.gc.ca',
-               '.cadc.dao.nrc.ca']
 SUPPORTED_SERVER_VERSIONS = {'storage-inventory/raven': '1.0',
                              'storage-inventory/minoc': '1.0'}
 
@@ -351,36 +346,6 @@ class StorageInventoryClient(object):
         self.host = host
         agent = '{}/{}'.format('SIClient', version.version)
         util.check_version(version=version.version)
-        # TODO
-        # Storage Inventory does not support Basic Auth. The following block
-        # retrieves a cookie instead. It is temporary until the token spec
-        # is finalized
-        if resource_id.startswith('ivo://cadc.nrc.ca') and\
-           net.auth.SECURITY_METHODS_IDS['basic'] in \
-           subject.get_security_methods():
-            login = net.BaseWsClient(CADC_AC_SERVICE, net.Subject(),
-                                     agent,
-                                     retry=True, host=self.host,
-                                     server_versions=SUPPORTED_SERVER_VERSIONS)
-            login_url = login._get_url((CADC_LOGIN_CAPABILITY, None))
-            realm = urlparse(login_url).hostname
-            auth = subject.get_auth(realm)
-            if not auth:
-                raise RuntimeError(
-                    'No user/password for realm {} in .netrc'.format(realm))
-            data = urlencode([('username', auth[0]), ('password', auth[1])])
-            headers = {
-                "Content-type": "application/x-www-form-urlencoded",
-                "Accept": "text/plain"
-            }
-            cookie_response = \
-                login.post((CADC_LOGIN_CAPABILITY, None), data=data,
-                           headers=headers)
-            cookie_response.raise_for_status()
-            for cadc_realm in CADC_REALMS:
-                subject.cookies.append(
-                    net.auth.CookieInfo(cadc_realm, CADC_SSO_COOKIE_NAME,
-                                        '"{}"'.format(cookie_response.text)))
 
         self._cadc_client = net.BaseDataClient(
             resource_id, subject,
