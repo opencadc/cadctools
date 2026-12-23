@@ -101,8 +101,6 @@ GROUPS_PATH = 'groups'
 GROUP_MEMBER_PATH = 'groupMembers'
 USER_MEMBER_PATH = 'userMembers'
 
-SUPPORTED_SERVER_VERSIONS = {'ac': '1.3'}
-
 APP_NAME = 'cadc-group'
 
 __all__ = ['GroupsClient']
@@ -167,8 +165,7 @@ class GroupsClient():
 
         self._gms_client = BaseWsClient(resource_id, subject, self.agent,
                                         retry=True, host=self.host,
-                                        insecure=insecure,
-                                        server_versions=SUPPORTED_SERVER_VERSIONS)
+                                        insecure=insecure)
         # double check it is a GMS server
         try:
             self._search_ep = \

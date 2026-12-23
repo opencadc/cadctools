@@ -81,7 +81,7 @@ from cadcutils import exceptions
 from cadcutils import net
 from cadcutils.net import ws, auth
 from cadcutils.net.ws import DEFAULT_RETRY_DELAY, MAX_RETRY_DELAY, \
-    MAX_NUM_RETRIES, SERVICE_RETRY, _check_server_version
+    MAX_NUM_RETRIES, SERVICE_RETRY
 
 # The following is a temporary workaround for Python issue
 # 25532 (https://bugs.python.org/issue25532)
@@ -92,50 +92,11 @@ CONTENT_TYPE = 'Content-Type'
 TEXT_TYPE = 'text/plain'
 
 
-def test_check_server_version():
-    assert _check_server_version(None, None) is None
-    assert _check_server_version({}, None) is None
-    assert _check_server_version({'server1': '1.3'}, None) is None
-    assert _check_server_version(None, 'OpenCADC/cadc-rest + cadc/server1-1.2.3') is None
-
-    with pytest.raises(RuntimeError):
-        _check_server_version({'server1': '1.1'},
-                              'OpenCADC/cadc-rest + cadc/server1-1.2.3')
-
-    # not trigger cases
-    # same version
-    _check_server_version({'server1': '1.2'},
-                          'OpenCADC/cadc-rest + cadc/server1-1.2')
-
-    # patch version
-    _check_server_version({'server1': '1.2'}, 'OpenCADC/cadc-rest + cadc/server1-1.2.3')
-
-    # client ahead
-    _check_server_version({'server1': '1.5'},
-                          'OpenCADC/cadc-rest + cadc/server1-0.7')
-
-    _check_server_version({'server1': '1.5'},
-                          'OpenCADC/cadc-rest + cadc/server1-1.3.4')
-
-    # client works with multiple server APIs
-    _check_server_version({'server0': '0.1', 'server1': '1.2'},
-                          'OpenCADC/cadc-rest + cadc/server1-1.2.3')
-
-    with pytest.raises(RuntimeError):
-        _check_server_version({'server0': '2.3', 'server1': '1.1'},
-                              'OpenCADC/cadc-rest + cadc/server1-1.2.3')
-
-    # error cases
-    with pytest.raises(ValueError):
-        _check_server_version({'server1': '1.1.1'},
-                              'OpenCADC/cadc-rest + cadc/server1-1.2.3')
-
-    with pytest.raises(ValueError):
-        _check_server_version({'server1': '1.1a'},
-                              'OpenCADC/cadc-rest + cadc/server1-1.2.3')
-    with pytest.raises(ValueError):
-        _check_server_version({'server1': '1.1'},
-                              'OpenCADC/cadc-rest + cadc/server1-1.2a')
+def test_base_ws_client_accepts_deprecated_server_versions():
+    client = ws.BaseWsClient(
+        'https://example.org/tap', net.Subject(), 'TestApp',
+        server_versions={'server1': '1.0'})
+    assert client.resource_id == 'https://example.org/tap'
 
 
 class TestListResources(unittest.TestCase):
