@@ -92,41 +92,28 @@ class Capabilities(object):
     def add_capability(self, capability):
         self._caps[capability.standard_id] = capability
 
-    def get_access_url(self, capability_id, security_methods,
-                       interface_type='vs:ParamHTTP'):
+    def get_access_url(self, capability_id, interface_type='vs:ParamHTTP'):
         """
-        Returns the access URL corresponding to a capability ID and a list of
-        security methods. Raises a ValueError if no entry found.
+        Returns the access URL for a capability. securityMethod is not used
+        to choose among interfaces: an interface with no security method is
+        the service URL, and authentication is negotiated from
+        WWW-Authenticate challenges. When every interface declares a security
+        method, the https interface is preferred, otherwise the first one.
+
         :param capability_id: ID of the capability
-        :param security_methods: lists of IDs of the security methods in the
-        preferred order
         :param interface_type: type of the interface
         :return: URL to use for accessing the feature/capability
         """
         capability = self._caps[capability_id]
-        sec_methods = security_methods if security_methods else []
         if capability is None:
             raise ValueError('Capability {} not found'.format(capability_id))
-        # if the capability supports anonymous access and this is the only
-        # capability interface or
-        # the client comes with no security_methods, then return the url
-        # corresponding to the anonymous access
-        for sm in sec_methods:
-            interface = capability.get_interface(sm, interface_type)
-            if interface is not None:
-                return interface.access_url
-        if ((capability.get_interface(None) is not None) or
-                (len(sec_methods) == 0)):
-            i = capability.get_interface(None, interface_type)
-            if i is not None:
-                return i.access_url
-            else:
-                raise ValueError(
-                    'Capability {} does not support annonymous access. '
-                    'Please authenticate first'.
-                    format(capability_id))
-        raise ValueError('Capability {} does not support security methods {}'.
-                         format(capability_id, security_methods))
+        interface = capability.get_interface(None, interface_type)
+        if interface is None:
+            interface = capability.preferred_interface()
+        if interface is None:
+            raise ValueError(
+                'Capability {} has no access URL'.format(capability_id))
+        return interface.access_url
 
 
 def check_valid_url(url_str):
@@ -193,6 +180,17 @@ class Capability(object):
         else:
             self._interfaces.append(
                 Interface(interface_type, security_method, access_url))
+
+    def preferred_interface(self):
+        """
+        Interface to use when none is anonymous. https is preferred.
+        """
+        if not self._interfaces:
+            return None
+        for interface in self._interfaces:
+            if urlparse(interface.access_url).scheme == 'https':
+                return interface
+        return self._interfaces[0]
 
     @property
     def num_interfaces(self):

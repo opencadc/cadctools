@@ -66,7 +66,6 @@
 # ***********************************************************************
 
 import unittest
-import pytest
 
 from cadcutils.net import wscapabilities
 
@@ -238,14 +237,12 @@ class TestWsCapabilities(unittest.TestCase):
             '</accessURL><securityMethod standardID="ivo://cadc/mymethod2">'
             '</securityMethod></interface>'
             '</capability></capabilities>')
+        # securityMethod is ignored; the first interface is the service URL
+        assert 'http://someurl/somepath1' == \
+               caps.get_access_url('ivo://provider/service')
         assert 'http://someurl/somepath1' == \
                caps.get_access_url('ivo://provider/service',
-                                   ['ivo://cadc/mymethod1'])
-        assert 'http://someurl/somepath2' == \
-               caps.get_access_url('ivo://provider/service',
-                                   ['ivo://cadc/mymethod2'])
-        with pytest.raises(ValueError):
-            assert caps.get_access_url('ivo://provider/service', None)
+                                   'vs:ParamHTTP')
 
         # multiple security methods TAP1.1 style
         caps = cr.parsexml(
@@ -261,13 +258,7 @@ class TestWsCapabilities(unittest.TestCase):
             '</securityMethod></interface>'
             '</capability></capabilities>')
         assert 'http://someurl/somepath' == \
-               caps.get_access_url('ivo://provider/service',
-                                   ['ivo://cadc/mymethod1'])
-        assert 'http://someurl/somepath' == \
-               caps.get_access_url('ivo://provider/service',
-                                   ['ivo://cadc/mymethod2'])
-        with pytest.raises(ValueError):
-            assert caps.get_access_url('ivo://provider/service', None)
+               caps.get_access_url('ivo://provider/service')
 
         # similar with the above test except anonymous security method
         # accepted
@@ -285,17 +276,7 @@ class TestWsCapabilities(unittest.TestCase):
             '</securityMethod></interface>'
             '</capability></capabilities>')
         assert 'http://someurl/somepath' == \
-               caps.get_access_url('ivo://provider/service',
-                                   ['ivo://cadc/mymethod1'])
-        assert 'http://someurl/somepath' == \
-               caps.get_access_url('ivo://provider/service',
-                                   ['ivo://cadc/mymethod2'])
-        assert 'http://someurl/somepath' == \
-               caps.get_access_url('ivo://provider/service', None)
-        # unlisted security method would be treated as anonymous
-        assert 'http://someurl/somepath' == \
-               caps.get_access_url('ivo://provider/service',
-                                   ['ivo://cadc/mymethod3'])
+               caps.get_access_url('ivo://provider/service')
 
         # test only anonymous TAP1.0 style
         caps = cr.parsexml(
@@ -308,9 +289,7 @@ class TestWsCapabilities(unittest.TestCase):
             '</interface>'
             '</capability></capabilities>')
         assert 'http://someurl/somepath' == \
-               caps.get_access_url('ivo://provider/service', None)
-        with pytest.raises(ValueError):
-            assert caps.get_access_url('ivo://provider/service', "anymethod")
+               caps.get_access_url('ivo://provider/service')
 
         # test only anonymous TAP1.1 style
         caps = cr.parsexml(
@@ -324,6 +303,23 @@ class TestWsCapabilities(unittest.TestCase):
             '</interface>'
             '</capability></capabilities>')
         assert 'http://someurl/somepath' == \
-               caps.get_access_url('ivo://provider/service', None)
-        with pytest.raises(ValueError):
-            assert caps.get_access_url('ivo://provider/service', "anymethod")
+               caps.get_access_url('ivo://provider/service')
+
+        # no anonymous interface: https is preferred over an earlier http URL
+        caps = cr.parsexml(
+            '<capabilities '
+            'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
+            '<capability standardID="ivo://provider/service">'
+            '<interface xsi:type="vs:ParamHTTP">'
+            '<accessURL>http://someurl/somepath'
+            '</accessURL>'
+            '<securityMethod standardID="ivo://cadc/mymethod1"/>'
+            '</interface>'
+            '<interface xsi:type="vs:ParamHTTP">'
+            '<accessURL>https://someurl/secure'
+            '</accessURL>'
+            '<securityMethod standardID="ivo://cadc/mymethod2"/>'
+            '</interface>'
+            '</capability></capabilities>')
+        assert 'https://someurl/secure' == \
+               caps.get_access_url('ivo://provider/service')

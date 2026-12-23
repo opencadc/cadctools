@@ -88,7 +88,7 @@ import distro
 
 from cadcutils import exceptions, util, net
 from cadcutils import version as cadctools_version
-from . import wscapabilities, ssl_errors, cert_validation
+from . import authvo, wscapabilities, ssl_errors, cert_validation
 
 __all__ = ['BaseWsClient', 'BaseDataClient', 'get_resources', 'list_resources',
            'DEFAULT_REGISTRY']
@@ -258,6 +258,7 @@ class BaseWsClient(object):
             raise ValueError('agent is None or empty string')
 
         self._session = None
+        self._auth_probed = False
         self.subject = subject
         self.resource_id = resource_id
         self.retry = retry
@@ -298,8 +299,15 @@ class BaseWsClient(object):
         if resource_id.startswith('http'):
             self._host = resource_id
         if self._host is None:
-            base_url = self.caps.get_access_url(SERVICE_AVAILABILITY_ID)
-            self._host = urlparse(base_url).hostname
+            # Availability may itself require authentication. Host is only a
+            # hint; the capabilities probe runs on the first service call.
+            try:
+                base_url = self.caps.get_access_url(SERVICE_AVAILABILITY_ID)
+                self._host = urlparse(base_url).hostname
+            except Exception:
+                self.logger.debug(
+                    'Service host will be resolved after authentication',
+                    exc_info=True)
 
         # Clients should add entries to this dict for specialized
         # conversion of HTTP error codes into particular exceptions.
@@ -420,34 +428,27 @@ class BaseWsClient(object):
             return resource
 
     def _get_session(self):
-        # Note that the cert goes into the adapter, but we can also
-        # use name/password for the auth. We may want to enforce the
-        # usage of only the cert in case both name/password and cert
-        # are provided.
+        # Permits are chosen per request from WWW-Authenticate challenges.
+        # A caller-supplied certificate is attached here so the capabilities
+        # probe can present it. Username and password wait for a challenge.
         if self._session is None:
             self.logger.debug('Creating session.')
             self._session = RetrySession(
                 self.retry, idempotent_posts=self.idempotent_posts)
             # prevent requests from using .netrc
             self._session.trust_env = False
-            if self.subject.token:
-                self._session.token = self.subject.token
-            elif self.subject.certificate is not None:
+            self._session.auth_handler = authvo.AuthHandler(
+                self.subject, verify=self.verify)
+            self._session.auth_handler.attach(self._session)
+            # A certificate the caller already holds is available before the
+            # capabilities probe. Username and password are sent only after a
+            # challenge asks for them. A bearer token is applied per request.
+            if self.subject.certificate is not None and not self.subject.token:
                 if self.subject.validate_certificate:
                     cert_validation.validate_client_certificate(
                         self.subject.certificate)
                 self._session.cert = (
                     self.subject.certificate, self.subject.certificate)
-            elif self.subject.cookies:
-                for cookie in self.subject.cookies:
-                    cookie_obj = requests.cookies.create_cookie(
-                        domain=cookie.domain, name=cookie.name,
-                        value=cookie.value)
-                    self._session.cookies.set_cookie(cookie_obj)
-            else:
-                if (not self.subject.anon) and (self.host is not None) and \
-                        (self.subject.get_auth(self.host) is not None):
-                    self._session.auth = self.subject.get_auth(self.host)
 
         user_agent = "{} {} {} {} ({})".format(self.agent, self.package_info,
                                                self.python_info,
@@ -457,7 +458,66 @@ class BaseWsClient(object):
             for header in self.session_headers:
                 self._session.headers.update(self.session_headers)
         self._session.verify = self.verify
+        self._session.auth_handler.verify = self.verify
+        self._probe_authentication()
         return self._session
+
+    def _probe_authentication(self):
+        """
+        One preemptive HEAD of the VOSI capabilities URL. Mandatory failure
+        (401/403 that this subject cannot satisfy) aborts the service call.
+        A 405 falls back to GET. Other probe failures leave later calls reactive.
+        """
+        if self._auth_probed:
+            return
+        self._auth_probed = True
+        handler = getattr(self._session, 'auth_handler', None)
+        if handler is None or not handler.should_probe():
+            return
+        url = self._capability_probe_url()
+        if not url:
+            return
+        try:
+            response = self._session.head(url, verify=self.verify)
+        except exceptions.UnexpectedException as ex:
+            response = getattr(getattr(ex, 'orig_exception', None),
+                               'response', None)
+            if getattr(response, 'status_code', None) != 405:
+                self.logger.debug('AuthVO capabilities probe failed: %s', ex)
+                return
+            try:
+                response = self._session.get(url, verify=self.verify)
+            except (exceptions.UnauthorizedException,
+                    exceptions.ForbiddenException):
+                raise
+            except Exception as get_ex:
+                self.logger.debug(
+                    'AuthVO capabilities GET probe failed: %s', get_ex)
+                return
+        except (exceptions.UnauthorizedException,
+                exceptions.ForbiddenException):
+            raise
+        except Exception as ex:
+            self.logger.debug('AuthVO capabilities probe failed: %s', ex)
+            return
+        handler.consider_optional(response)
+
+    def _capability_probe_url(self):
+        caps = self.caps
+        getter = getattr(caps, '_get_capability_url', None)
+        if not callable(getter):
+            return None
+        try:
+            url = getter()
+        except Exception as ex:
+            self.logger.debug('AuthVO capabilities probe skipped: %s', ex)
+            return None
+        if not isinstance(url, str):
+            return None
+        parts = urlparse(url)
+        if parts.scheme not in ('http', 'https') or not parts.netloc:
+            return None
+        return url
 
 
 class BaseDataClient(BaseWsClient):
@@ -1068,6 +1128,7 @@ class RetrySession(Session):
             request.url, proxies, kwargs.get('stream'), kwargs.get('verify'),
             kwargs.get('cert'))
         kwargs.update(settings)
+        self._apply_request_auth(request, kwargs)
 
         # requests does not provide a default timeout, hence we might need
         # to add it
@@ -1090,6 +1151,8 @@ class RetrySession(Session):
                 try:
                     response = super(RetrySession, self).send(request,
                                                               **kwargs)
+                    response = self._retry_authentication(
+                        request, kwargs, response)
                     self.check_status(response)
                     return response
                 except requests.exceptions.ConnectTimeout as ct:
@@ -1130,6 +1193,8 @@ class RetrySession(Session):
         else:
             try:
                 response = super(RetrySession, self).send(request, **kwargs)
+                response = self._retry_authentication(
+                    request, kwargs, response)
             except requests.ConnectionError as ce:
                 if isinstance(ce, requests.exceptions.ConnectTimeout):
                     raise
@@ -1138,6 +1203,45 @@ class RetrySession(Session):
                     cert=kwargs.get('cert') or getattr(self, 'cert', None))
             self.check_status(response, retry=False)
             return response
+
+    def _apply_request_auth(self, request, kwargs):
+        """Attach an AuthVO permit. No handler leaves the request unchanged."""
+        handler = getattr(self, 'auth_handler', None)
+        if handler is None:
+            return
+        cert = handler.prepare(request)
+        if cert:
+            kwargs['cert'] = (cert, cert)
+        else:
+            kwargs['cert'] = None
+
+    def _retry_authentication(self, request, kwargs, response):
+        """
+        On 401 or 403, negotiate one challenge and send the request again.
+        A second challenge on the retry is not negotiated.
+        """
+        handler = getattr(self, 'auth_handler', None)
+        if handler is None:
+            return response
+        if getattr(request, '_authvo_retried', False):
+            handler.note_identity(response)
+            return response
+        status = getattr(response, 'status_code', None)
+        if status not in (requests.codes.unauthorized, requests.codes.forbidden):
+            handler.note_identity(response)
+            return response
+        if not handler.negotiate(response, request):
+            return response
+        if not authvo.rewind_body(request):
+            self.logger.debug(
+                'AuthVO challenge received but the request body cannot be '
+                'rewound; not retrying %s', request.url)
+            return response
+        request._authvo_retried = True
+        self._apply_request_auth(request, kwargs)
+        response = super(RetrySession, self).send(request, **kwargs)
+        handler.note_identity(response)
+        return response
 
     def check_status(self, response, retry=True):
         """
@@ -1238,10 +1342,7 @@ class WsCapabilities(object):
         """
 
         if (time.time() - self.last_capstime) > REG_REFRESH_INTERVAL:
-            caps = util.get_url_content(url=self._get_capability_url(),
-                                        cache_file=self.caps_file,
-                                        refresh_interval=REG_REFRESH_INTERVAL,
-                                        verify=self.ws.verify)
+            caps = self._fetch_capabilities_document()
             # caps is a string but it's xml content claims it's utf-8 encode,
             # hence need to encode it before
             # parsing it.
@@ -1249,9 +1350,33 @@ class WsCapabilities(object):
                 caps.encode('utf-8'))
             if (time.time() - self.last_capstime) > REG_REFRESH_INTERVAL:
                 self.last_capstime = time.time()
-        sms = self.ws.subject.get_security_methods()
 
-        return self.capabilities.get_access_url(feature, sms, interface_type)
+        return self.capabilities.get_access_url(feature, interface_type)
+
+    def _fetch_capabilities_document(self):
+        """
+        Load the capabilities document. After an AuthVO probe, fetch through
+        the client session so the negotiated permit is presented. Before that,
+        and for anonymous clients, keep the cached anonymous fetch.
+        """
+        url = self._get_capability_url()
+        session = getattr(self.ws, '_session', None)
+        if getattr(self.ws, '_auth_probed', False) is True and session is not None:
+            response = session.get(url, verify=self.ws.verify)
+            content = response.text
+            if content is None or len(content.strip(' ')) == 0:
+                raise exceptions.HttpException(
+                    'Received empty capabilities document')
+            directory = os.path.dirname(self.caps_file)
+            if directory and not os.path.isdir(directory):
+                os.makedirs(directory)
+            with open(self.caps_file, 'w') as cache:
+                cache.write(content)
+            return content
+        return util.get_url_content(url=url,
+                                    cache_file=self.caps_file,
+                                    refresh_interval=REG_REFRESH_INTERVAL,
+                                    verify=self.ws.verify)
 
     @property
     def host(self):

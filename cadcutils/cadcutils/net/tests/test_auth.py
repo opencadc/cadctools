@@ -268,5 +268,7 @@ Expected /tmp/testcertfile to be a directory.
         cookie = auth.CookieInfo('some.domain', 'MyCookie', 'somevalue')
         subject = auth.Subject()
         subject.cookies.append(cookie)
-        assert auth.SECURITY_METHODS_IDS['cookie'] in\
-            subject.get_security_methods()
+        assert subject.cookies[0].domain == 'some.domain'
+        assert subject.cookies[0].name == 'MyCookie'
+        assert subject.cookies[0].value == 'somevalue'
+        assert subject.cookies[0].path == '/'

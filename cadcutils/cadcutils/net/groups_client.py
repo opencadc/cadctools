@@ -73,26 +73,19 @@ Module that contains functionality related to CADC groups.
 import sys
 import traceback
 import logging
-from urllib.parse import urlparse, urlencode
 
 
 from cadcutils import version  # TODO should it be application version instead?
 from cadcutils import util, exceptions
 from cadcutils.util.cli_errors import format_user_error
 from . import BaseWsClient, Subject, User
-from .auth import SECURITY_METHODS_IDS, CookieInfo
 from . import Role, Group, Identity
 from .group_xml import GroupWriter, GroupReader, GroupsReader
 
 
-CADC_LOGIN_CAPABILITY = 'ivo://ivoa.net/std/UMS#login-0.1'
-CADC_SSO_COOKIE_NAME = 'CADC_SSO'
-CADC_REALMS = ['.canfar.net', '.cadc-ccda.hia-iha.nrc-cnrc.gc.ca',
-               '.cadc.dao.nrc.ca']
-
 # ID of the default catalog Web service
 CADC_AC_SERVICE_ID = 'ivo://cadc.nrc.ca/gms'
-DEFAULT_SERVICE_ID = 'ivo://cadc.nrc.ca/gms'
+DEFAULT_SERVICE_ID = 'ivo://cadc.nrc.cag/gms'
 
 SEARCH_CAPABILITY_ID = 'ivo://ivoa.net/std/GMS#search-1.0'
 
@@ -136,34 +129,6 @@ class GroupsClient():
             self.agent = cadcgms_agent
         else:
             self.agent = agent
-
-        # for the CADC TAP services, BasicAA is not supported anymore, so
-        # we need to login and get a cookie when the subject uses
-        # user/passwd
-        if resource_id.startswith('ivo://cadc.nrc.ca') and\
-           SECURITY_METHODS_IDS['basic'] in subject.get_security_methods():
-            login = BaseWsClient(CADC_AC_SERVICE_ID, Subject(),
-                                 self.agent, insecure=insecure,
-                                 retry=True, host=self.host)
-            login_url = login._get_url((CADC_LOGIN_CAPABILITY, None))
-            realm = urlparse(login_url).hostname
-            auth = subject.get_auth(realm)
-            if not auth:
-                raise RuntimeError(
-                    'No user/password for realm {} in .netrc'.format(realm))
-            data = urlencode([('username', auth[0]), ('password', auth[1])])
-            headers = {
-                "Content-type": "application/x-www-form-urlencoded",
-                "Accept": "text/plain"
-            }
-            cookie_response = \
-                login.post((CADC_LOGIN_CAPABILITY, None), data=data,
-                           headers=headers)
-            cookie_response.raise_for_status()
-            for cadc_realm in CADC_REALMS:
-                subject.cookies.append(
-                    CookieInfo(cadc_realm, CADC_SSO_COOKIE_NAME,
-                               '"{}"'.format(cookie_response.text)))
 
         self._gms_client = BaseWsClient(resource_id, subject, self.agent,
                                         retry=True, host=self.host,

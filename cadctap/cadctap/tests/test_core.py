@@ -102,31 +102,15 @@ class MyExitError(Exception):
 
 
 @patch('cadctap.core.net.BaseWsClient')
-def test_cadc_client_basicaa(base_mock):
-    service_realm = 'some.domain.com'
-    service_url = 'https://{}'.format(service_realm)
-    base_mock.return_value._get_url.return_value = service_url
-    cookie_response = Mock()
-    cookie_response.status_code = 200
-    cookie_response.text = 'cookie val'
+def test_cadc_client_does_not_prelogin(base_mock):
+    # Username and password are exchanged only after an AuthVO challenge.
     subject = net.Subject()
     subject._netrc = True  # avoid checking for the real .netrc file
-    base_mock.return_value.post.return_value = cookie_response
-    # mock the get_auth of the subject to return user/passwd from netrc file
-    get_auth = Mock(return_value=('user', 'pswd'))
-    subject.get_auth = get_auth
-    # after calling CadcTapClient the subject is augmented with cookie info
+    subject.get_auth = Mock(return_value=('user', 'pswd'))
     CadcTapClient(subject)
-    get_auth.assert_called_with(service_realm)
-    assert len(subject.cookies) == len(cadctap.core.CADC_REALMS)
-    for cookie in subject.cookies:
-        # note "" around the value required by the cookie
-        assert cookie.value == '"cookie val"'
-    base_mock.return_value.post.assert_called_with(
-        ('ivo://ivoa.net/std/UMS#login-0.1', None),
-        data='username=user&password=pswd',
-        headers={'Content-type': 'application/x-www-form-urlencoded',
-                 'Accept': 'text/plain'})
+    subject.get_auth.assert_not_called()
+    assert subject.cookies == []
+    base_mock.return_value.post.assert_not_called()
 
 
 def test_get_subject_from_certificate():
